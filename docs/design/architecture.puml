@@ -1,0 +1,106 @@
+@startuml architecture
+title AI Native CRM — Kiến trúc tổng thể (Kotlin + Spring Boot, modular monolith)
+
+skinparam componentStyle rectangle
+skinparam wrapWidth 200
+
+actor "Sales" as sales
+actor "Quản trị" as admin
+
+package "Client (Web UI)" {
+  [SPA / Server-rendered UI] as ui
+}
+
+node "AI Native CRM — Spring Boot App (1 tiến trình, cấu hình qua ENV)" {
+
+  package "Nhóm 1 — CRM Module (không phụ thuộc AI)" as crm {
+    [Company/Contact/Opportunity Service]
+    [Timeline Service]
+    [Dashboard/Search Service]
+  }
+
+  package "Nhóm 2 — Ingestion Module" as ingestion {
+    [Snapshot Reader]
+    [Finding Extractor]
+  }
+
+  package "Nhóm 3 — Suggestion Queue Module" as suggestion {
+    [Suggestion Generator]
+    [Suggestion Decision Service]
+  }
+
+  package "Nhóm 4 — Auto NextStep Module" as nextstep {
+    [Notable-Finding Evaluator]
+    [Auto NextStep Service]
+    [Undo Service]
+  }
+
+  package "Nhóm 5 — Scan Worker Module" as scan {
+    [Watch List Service]
+    [Scan Scheduler (dynamic reschedule)]
+    [Scan Cycle Logger]
+  }
+
+  package "Nhóm 6 — Admin Module" as adminmod {
+    [Metrics Aggregator]
+    [AI Kill-Switch]
+    [Scan Interval Config]
+  }
+
+  package "Shared Kernel" as shared {
+    [Domain Guard\n(chặn 4 ranh giới §5, dùng chung mọi entrypoint)] as guard
+    [Auth/Role Service\n(SALES / ADMIN)] as auth
+    [Audit/Log Service] as audit
+  }
+}
+
+database "PostgreSQL" as db
+cloud "LLM Service (Anthropic API)\ngọi qua RestClient" as llm
+folder "Bản chụp website (dữ liệu mẫu, 2 phiên bản trước/sau)" as snapshots
+node "Grafana / Loki" as grafana
+
+sales --> ui
+admin --> ui
+ui --> crm : REST API
+ui --> suggestion : REST API (hàng đợi duyệt)
+ui --> nextstep : REST API (xem/hoàn tác)
+ui --> scan : REST API (bật/tắt theo dõi)
+ui --> adminmod : REST API (bảng điều khiển)
+
+crm --> guard
+nextstep --> guard
+scan --> guard
+adminmod --> guard : bật/tắt AI, đổi chu kỳ
+
+ingestion --> snapshots : đọc nội dung
+ingestion --> llm : rút phát hiện
+suggestion --> ingestion : đọc Phát hiện mới
+nextstep --> ingestion : đọc Phát hiện mới + đánh giá "đáng chú ý"
+scan --> ingestion : tái sử dụng pipeline đọc-nguồn/rút-phát-hiện
+
+adminmod --> scan : đổi chu kỳ runtime / kill-switch
+adminmod --> suggestion : kill-switch
+adminmod --> nextstep : kill-switch
+adminmod --> ingestion : kill-switch
+
+crm --> db
+ingestion --> db
+suggestion --> db
+nextstep --> db
+scan --> db
+adminmod --> db
+auth --> db
+audit --> db
+
+audit --> grafana : structured log (Logback JSON)
+
+note right of guard
+  Domain Guard nằm ở service layer,
+  áp dụng cho MỌI entrypoint (REST, CLI seed script,
+  scan worker) — không chỉ chặn ở UI.
+  Đảm bảo T-10: không tự đổi giai đoạn,
+  không tự Thắng/Thua, không tự sửa tiền,
+  không tự xoá dữ liệu người tạo.
+end note
+
+@enduml

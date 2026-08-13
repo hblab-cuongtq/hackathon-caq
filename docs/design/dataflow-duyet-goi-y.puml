@@ -1,0 +1,34 @@
+@startuml dataflow-duyet-goi-y
+title Luồng dữ liệu — Sales duyệt / sửa-rồi-duyệt / bỏ một Gợi ý
+' Bám: FR-3.3, FR-3.4, FR-3.5, FR-3.6, FR-3.7
+
+actor "Sales (người sở hữu)" as sales
+participant "Suggestion Decision Service\n(Nhóm 3)" as svc
+database "PostgreSQL" as db
+
+sales -> svc : mở hàng đợi gợi ý
+svc -> db : lấy danh sách Gợi ý chưa quyết định\n(hiện tại→đề nghị, trích, mức chắc chắn, hệ quả)
+svc --> sales : hiển thị đầy đủ tại chỗ
+
+alt Sales bấm Duyệt
+  sales -> svc : Duyệt(suggestionId)
+  svc -> db : áp dụng đề nghị vào hồ sơ/timeline công ty
+  svc -> db : ghi quyết định = DUYET, ai, lúc nào, thời gian từ mở→quyết
+else Sales bấm Sửa rồi duyệt
+  sales -> svc : SuaRoiDuyet(suggestionId, giá trị đã sửa)
+  svc -> db : áp dụng giá trị ĐÃ SỬA vào hồ sơ/timeline công ty
+  svc -> db : ghi quyết định = SUA (KHÔNG cộng vào số DUYET), ai, lúc nào
+else Sales bấm Bỏ
+  sales -> svc : Bo(suggestionId, lyDo)
+  svc -> db : KHÔNG đổi gì trong hồ sơ công ty
+  svc -> db : ghi quyết định = BO + lyDo, ai, lúc nào
+  svc -> db : đánh dấu để không tự sinh lại gợi ý cùng nội dung\ntrừ khi có Bản lưu mới (FR-3.7)
+end
+
+note over svc, db
+  Không duyệt = không có gì xảy ra (FR-3.4).
+  Gợi ý không tự hết hạn thành hành động,
+  không tự áp dụng, không có chế độ tự duyệt.
+end note
+
+@enduml

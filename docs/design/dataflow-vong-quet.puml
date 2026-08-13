@@ -1,0 +1,41 @@
+@startuml dataflow-vong-quet
+title Luồng dữ liệu — Vòng quét công ty Đang theo dõi (background worker)
+' Bám: FR-5.1, FR-5.2, FR-5.3, FR-5.4, FR-5.5
+
+participant "Scan Scheduler\n(ThreadPoolTaskScheduler, Nhóm 5)" as scheduler
+participant "Watch List Service" as watchlist
+participant "Snapshot Reader\n(Nhóm 2, tái sử dụng)" as reader
+participant "Finding Extractor\n(Nhóm 2, tái sử dụng)" as extractor
+database "PostgreSQL" as db
+participant "Scan Cycle Logger" as logger
+
+loop mỗi chu kỳ (mặc định 60s, đổi runtime qua ENV/Admin — không dừng loop để đổi)
+  scheduler -> watchlist : lấy danh sách công ty đang "Đang theo dõi"
+  loop mỗi công ty trong danh sách
+    scheduler -> reader : đọc lại nguồn hiện tại
+    reader -> db : lấy Bản lưu gần nhất để so sánh
+    alt nội dung mới so với Bản lưu gần nhất
+      reader -> db : lưu Bản lưu mới
+      reader -> extractor : rút Phát hiện
+      extractor -> db : lưu Phát hiện (có câu trích)
+      extractor -> db : tự thêm mục vào dòng thời gian công ty\ngắn nhãn "do hệ thống thêm" + câu trích (KHÔNG chờ duyệt)
+    else không có nội dung mới
+      reader -> reader : không ghi gì thêm
+    end
+  end
+  scheduler -> logger : tổng kết vòng (giờ chạy, số công ty quét,\nsố phát hiện mới, số mục thêm, thời lượng, lỗi)
+  logger -> db : ghi 1 dòng Nhật ký vòng quét
+
+  alt vòng thứ 10, 20, 30...
+    logger -> db : ghi thêm 1 dòng tổng hợp cộng dồn
+  end
+end
+
+note over scheduler
+  Vòng lặp không dừng chờ duyệt ở bất kỳ bước nào (FR-5.3).
+  Sales vẫn xoá được mục do hệ thống thêm sau đó, như mục thường (FR-5.6).
+  Nếu Kill-Switch AI đang tắt, scheduler không được khởi động vòng mới
+  (xem dataflow-kill-switch.puml).
+end note
+
+@enduml

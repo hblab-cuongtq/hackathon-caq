@@ -1,0 +1,53 @@
+@startuml dataflow-phat-hien-den-goi-y-va-tu-dat
+title Luồng dữ liệu — Input mới (đổi trang web "trước"→"sau") đến Gợi ý + Tự đặt Next Step
+' Bám: FR-2.1, FR-2.2, FR-3.1, FR-4.1, FR-4.2, FR-4.3, FR-4.5, FR-4.9
+
+actor "Sales / Script kích hoạt" as trigger
+participant "Snapshot Reader\n(Nhóm 2)" as reader
+participant "Finding Extractor\n(Nhóm 2)" as extractor
+participant "LLM Service" as llm
+database "PostgreSQL" as db
+participant "Suggestion Generator\n(Nhóm 3)" as suggestion
+participant "Notable-Finding Evaluator\n(Nhóm 4)" as evaluator
+participant "Auto NextStep Service\n(Nhóm 4)" as nextstep
+participant "Domain Guard" as guard
+
+trigger -> reader : chuyển công ty sang bản "sau"\n(UI hoặc lệnh, FR-8.3)
+reader -> reader : đọc nội dung bản chụp "sau"
+reader -> db : lưu Bản lưu (nguyên văn + nguồn + thời điểm)
+reader -> extractor : Bản lưu mới
+
+extractor -> llm : yêu cầu rút phát hiện\n(kèm loại công ty để đọc đúng góc nhìn)
+llm --> extractor : câu nhận định + loại tin + câu trích + vị trí + mức chắc chắn
+
+alt câu trích rỗng
+  extractor -> extractor : từ chối lưu (FR-2.5)
+else có câu trích
+  extractor -> db : lưu Phát hiện (thuộc đúng 1 công ty, append-only)
+end
+
+extractor -> suggestion : Phát hiện mới
+suggestion -> db : đọc hồ sơ công ty hiện tại (so "hiện tại")
+suggestion -> db : tạo Gợi ý (hiện tại→đề nghị, trích, mức chắc chắn, hệ quả nếu sai)\nvào hàng đợi của người sở hữu
+
+extractor -> evaluator : Phát hiện mới
+evaluator -> db : kiểm tra công ty có ≥1 Cơ hội đang mở?
+evaluator -> evaluator : đánh giá "đáng chú ý"? (loại tin + mức chắc chắn)
+
+alt đáng chú ý AND có cơ hội mở
+  evaluator -> nextstep : kích hoạt tự đặt
+  nextstep -> guard : kiểm tra Next Step hiện tại có phải\nngười nhập tay & chưa tới hạn? (FR-4.9)
+  guard --> nextstep : cho phép / chặn
+
+  alt được phép ghi đè
+    nextstep -> nextstep : tính ngày hạn theo độ gấp loại tín hiệu (FR-4.3)
+    nextstep -> db : ghi Next Step + ngày hạn (dấu hiệu "do hệ thống đặt")\n+ log tự đặt (giá trị cũ/mới, phát hiện kích hoạt)
+    nextstep -> trigger : thông báo trong sản phẩm\n(không tự biến mất, FR-4.5)
+  else bị chặn (đang có Next Step tay chưa tới hạn)
+    nextstep -> db : không ghi đè, chỉ log lý do bỏ qua
+  end
+else không đủ điều kiện
+  evaluator -> evaluator : không làm gì thêm (chỉ Gợi ý ở Nhóm 3 tồn tại)
+end
+
+@enduml

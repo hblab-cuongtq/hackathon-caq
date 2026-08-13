@@ -1,0 +1,195 @@
+@startuml erd
+title AI Native CRM — ERD (PostgreSQL)
+skinparam linetype orthogonal
+
+entity Account {
+  * id : UUID <<PK>>
+  --
+  email : varchar
+  password_hash : varchar
+  role : enum(SALES, ADMIN)
+  full_name : varchar
+}
+
+entity Company {
+  * id : UUID <<PK>>
+  --
+  name : varchar
+  industry : varchar
+  company_type : enum(TRADITIONAL, IT_SOLUTION, IT_PRODUCT, TECH_STARTUP, ITO_OTHER)
+  country : varchar
+  size : varchar
+  website : varchar
+  is_watched : boolean
+  current_source_version : enum(BEFORE, AFTER) ' V4: FR-5.2 — vòng quét tự động cần biết đọc bản nào không cần người chỉ định
+  * owner_account_id : UUID <<FK Account>>
+}
+
+entity Contact {
+  * id : UUID <<PK>>
+  --
+  * company_id : UUID <<FK Company>>
+  name : varchar
+  title : varchar
+  email : varchar
+  is_primary_contact : boolean
+}
+
+entity Opportunity {
+  * id : UUID <<PK>>
+  --
+  * company_id : UUID <<FK Company>>
+  name : varchar
+  expected_value : numeric
+  expected_close_month : varchar
+  stage : enum(TIEP_CAN, DU_DIEU_KIEN, SOAN_DE_XUAT, THUONG_LUONG, THANG, THUA, TAM_DUNG)
+  need_signal : text (nullable)
+  need_signal_source : text (nullable)
+  budget_signal : text (nullable)
+  budget_signal_source : text (nullable)
+  qualification_warning_flag : boolean
+  loss_reason : varchar (nullable)
+  loss_warning_flag : boolean
+  next_step : text (nullable)
+  next_step_due_date : date (nullable)
+  next_step_set_by : enum(USER, SYSTEM)
+  next_step_warning_flag : boolean
+}
+
+entity TimelineEntry {
+  * id : UUID <<PK>>
+  --
+  * company_id : UUID <<FK Company>>
+  related_opportunity_id : UUID <<FK Opportunity>> (nullable)
+  related_contact_id : UUID <<FK Contact>> (nullable)
+  entry_type : enum(ACTIVITY, STAGE_CHANGE, NOTE, SYSTEM_SCAN)
+  occurred_at : timestamp
+  description : text
+  added_by : enum(USER, SYSTEM)
+}
+
+entity Snapshot {
+  * id : UUID <<PK>>
+  --
+  * company_id : UUID <<FK Company>>
+  source_label : varchar
+  raw_content : text
+  fetched_at : timestamp
+  readable : boolean
+  error_message : text (nullable)
+}
+
+entity Finding {
+  * id : UUID <<PK>>
+  --
+  * snapshot_id : UUID <<FK Snapshot>>
+  * company_id : UUID <<FK Company>>
+  statement : text
+  signal_type : enum(FUNDING, EXEC_HIRE, EXPANSION, HIRING, NEW_BUSINESS, OTHER)
+  quote_text : text
+  quote_position : varchar
+  confidence_level : enum(CHAC, CO_THE, DOAN)
+  extracted_at : timestamp
+}
+
+entity Suggestion {
+  * id : UUID <<PK>>
+  --
+  * finding_id : UUID <<FK Finding>>
+  * company_id : UUID <<FK Company>>
+  * owner_account_id : UUID <<FK Account>>
+  suggestion_type : enum(ADD_TIMELINE, UPDATE_FIELD)
+  target_field : varchar (nullable) ' V3: cột Company áp dụng khi UPDATE_FIELD (COUNTRY/SIZE/WEBSITE); null nếu ADD_TIMELINE
+  current_value : text (nullable)
+  proposed_value : text
+  evidence_quote : text
+  confidence_level : enum(CHAC, CO_THE, DOAN)
+  consequence_if_wrong : text
+  status : enum(PENDING, APPROVED, EDITED_APPROVED, DISMISSED)
+  created_at : timestamp
+}
+
+entity SuggestionDecision {
+  * id : UUID <<PK>>
+  --
+  * suggestion_id : UUID <<FK Suggestion>>
+  * decided_by : UUID <<FK Account>>
+  decision : enum(DUYET, SUA, BO)
+  dismiss_reason : varchar (nullable)
+  edited_value : text (nullable)
+  decided_at : timestamp
+  seconds_to_decide : int
+}
+
+entity NextStepAutoLog {
+  * id : UUID <<PK>>
+  --
+  * opportunity_id : UUID <<FK Opportunity>>
+  * finding_id : UUID <<FK Finding>>
+  old_next_step : text (nullable)
+  old_due_date : date (nullable)
+  new_next_step : text
+  new_due_date : date
+  set_at : timestamp
+  seen_at : timestamp (nullable) ' V3: FR-4.5 — null = thông báo chưa được xem
+}
+
+entity NextStepUndoLog {
+  * id : UUID <<PK>>
+  --
+  * auto_log_id : UUID <<FK NextStepAutoLog>>
+  * undone_by : UUID <<FK Account>>
+  restored_next_step : text (nullable)
+  restored_due_date : date (nullable)
+  undone_at : timestamp
+}
+
+entity ScanCycleLog {
+  * id : UUID <<PK>>
+  --
+  run_at : timestamp
+  companies_scanned : int
+  new_findings_count : int
+  timeline_entries_added : int
+  duration_ms : int
+  error_message : text (nullable)
+  is_aggregate : boolean
+}
+
+entity AiToggleLog {
+  * id : UUID <<PK>>
+  --
+  * toggled_by : UUID <<FK Account>>
+  action : enum(TAT, MO)
+  toggled_at : timestamp
+}
+
+entity ScanConfig {
+  * id : UUID <<PK singleton>>
+  --
+  interval_seconds : int
+  * updated_by : UUID <<FK Account>>
+  updated_at : timestamp
+}
+
+Account ||--o{ Company : "owner"
+Company ||--o{ Contact
+Company ||--o{ Opportunity
+Company ||--o{ TimelineEntry
+Company ||--o{ Snapshot
+Company ||--o{ Finding : "thừa kế qua Snapshot,\nkhông gắn Opportunity/Contact"
+Snapshot ||--o{ Finding
+Opportunity ||--o{ TimelineEntry : "stage change (optional)"
+Contact ||--o{ TimelineEntry : "related contact (optional)"
+Finding ||--o{ Suggestion
+Account ||--o{ Suggestion : "owner"
+Suggestion ||--o{ SuggestionDecision
+Account ||--o{ SuggestionDecision : "decided_by"
+Opportunity ||--o{ NextStepAutoLog
+Finding ||--o{ NextStepAutoLog : "triggered by"
+NextStepAutoLog ||--o| NextStepUndoLog
+Account ||--o{ NextStepUndoLog : "undone_by"
+Account ||--o{ AiToggleLog
+Account ||--o{ ScanConfig : "updated_by"
+
+@enduml

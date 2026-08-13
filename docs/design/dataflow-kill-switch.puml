@@ -1,0 +1,37 @@
+@startuml dataflow-kill-switch
+title Luồng dữ liệu — Quản trị bấm nút tắt/mở toàn bộ AI (Kill-Switch)
+' Bám: FR-6.3, FR-6.4, FR-6.5, FR-5.3 (không dừng chờ duyệt), ranh giới §5
+
+actor "Quản trị" as admin
+participant "AI Kill-Switch\n(Nhóm 6)" as killswitch
+database "PostgreSQL" as db
+participant "Scan Scheduler\n(Nhóm 5)" as scheduler
+participant "Finding Extractor\n(Nhóm 2)" as extractor
+participant "Suggestion Generator\n(Nhóm 3)" as suggestion
+participant "Auto NextStep Service\n(Nhóm 4)" as nextstep
+actor "Sales" as sales
+
+admin -> killswitch : bấm Tắt AI
+killswitch -> db : set cờ AI_ENABLED = false\n+ ghi log (ai, lúc nào, hành động = TAT)
+killswitch --> scheduler : báo hiệu dừng
+scheduler -> scheduler : vòng quét đang chạy chạy xong,\nKHÔNG khởi động vòng kế tiếp
+
+note over extractor, nextstep
+  Mọi service AI (Finding Extractor, Suggestion Generator,
+  Auto NextStep Service) kiểm tra cờ AI_ENABLED
+  ở đầu xử lý — cờ đọc trực tiếp từ DB/cache dùng chung,
+  có hiệu lực ngay, không cần restart tiến trình (FR-6.3).
+end note
+
+sales -> extractor : (mọi trigger AI trong lúc tắt)
+extractor -> db : đọc cờ AI_ENABLED = false
+extractor --> sales : không sinh Phát hiện/Gợi ý/Tự đặt mới\n(dữ liệu cũ giữ nguyên, không xoá)
+
+sales -> sales : thấy banner "AI đang tắt" trên UI (FR-6.4)
+
+admin -> killswitch : bấm Mở lại AI
+killswitch -> db : set cờ AI_ENABLED = true\n+ ghi log (ai, lúc nào, hành động = MO)
+killswitch --> scheduler : báo hiệu chạy tiếp
+scheduler -> scheduler : vòng quét tiếp tục theo chu kỳ đã cấu hình
+
+@enduml

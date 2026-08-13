@@ -1,0 +1,628 @@
+openapi: 3.0.3
+info:
+  title: AI Native CRM API
+  version: "1.0.0"
+  description: >
+    API sinh từ docs/requirements.analysis.md. Mỗi operation có extension `x-fr-id`
+    map ngược về Functional Requirement ID tương ứng trong file phân tích spec.
+servers:
+  - url: /api/v1
+
+tags:
+  - name: auth
+  - name: companies
+  - name: contacts
+  - name: opportunities
+  - name: timeline
+  - name: search
+  - name: dashboard
+  - name: ingestion
+  - name: suggestions
+  - name: nextstep
+  - name: notifications
+  - name: watchlist
+  - name: scan-log
+  - name: admin
+
+paths:
+  /auth/login:
+    post:
+      tags: [auth]
+      summary: Đăng nhập (Sales hoặc Quản trị)
+      x-fr-id: FR-8.6
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string }
+                password: { type: string, format: password }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AuthToken" } } } }
+        "401": { description: Sai thông tin đăng nhập }
+
+  /companies:
+    get:
+      tags: [companies, search]
+      summary: Tìm kiếm theo tên, lọc theo ngành/loại/quốc gia/Đang theo dõi
+      x-fr-id: FR-1.12, FR-1.13
+      parameters:
+        - { name: q, in: query, schema: { type: string }, description: tìm theo tên }
+        - { name: industry, in: query, schema: { type: string } }
+        - { name: companyType, in: query, schema: { $ref: "#/components/schemas/CompanyType" } }
+        - { name: country, in: query, schema: { type: string } }
+        - { name: isWatched, in: query, schema: { type: boolean } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Company" } } } } }
+    post:
+      tags: [companies]
+      summary: Tạo công ty (bắt buộc tên, ngành, loại công ty)
+      x-fr-id: FR-1.1
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: "#/components/schemas/CompanyCreate" } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Company" } } } }
+        "400": { description: Thiếu tên/ngành/loại công ty }
+
+  /companies/{companyId}:
+    parameters: [{ $ref: "#/components/parameters/companyId" }]
+    get:
+      tags: [companies]
+      summary: Xem chi tiết công ty
+      x-fr-id: FR-1.1
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Company" } } } }
+    put:
+      tags: [companies]
+      summary: Sửa công ty
+      x-fr-id: FR-1.1
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CompanyUpdate" } } }
+      responses:
+        "200": { description: OK }
+    delete:
+      tags: [companies]
+      summary: Xoá công ty (chỉ khi thao tác do người dùng — chặn ở Domain Guard nếu request không mang danh người dùng)
+      x-fr-id: FR-1.1, FR-7.4
+      responses:
+        "204": { description: Deleted }
+        "403": { description: Bị chặn — không cho phép xoá tự động ngoài UI }
+
+  /companies/{companyId}/contacts:
+    parameters: [{ $ref: "#/components/parameters/companyId" }]
+    get:
+      tags: [contacts]
+      summary: Danh sách người liên hệ của công ty
+      x-fr-id: FR-1.2
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Contact" } } } } }
+    post:
+      tags: [contacts]
+      summary: Tạo người liên hệ
+      x-fr-id: FR-1.2
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ContactCreate" } } } }
+      responses:
+        "201": { description: Created }
+
+  /contacts/{contactId}:
+    parameters: [{ name: contactId, in: path, required: true, schema: { type: string, format: uuid } }]
+    put:
+      tags: [contacts]
+      summary: Sửa người liên hệ / đánh dấu đầu mối chính (tự bỏ đánh dấu người cũ)
+      x-fr-id: FR-1.2
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ContactUpdate" } } } }
+      responses: { "200": { description: OK } }
+    delete:
+      tags: [contacts]
+      summary: Xoá người liên hệ
+      x-fr-id: FR-1.2
+      responses: { "204": { description: Deleted } }
+
+  /companies/{companyId}/opportunities:
+    parameters: [{ $ref: "#/components/parameters/companyId" }]
+    get:
+      tags: [opportunities]
+      summary: Danh sách cơ hội của công ty
+      x-fr-id: FR-1.3
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Opportunity" } } } } } }
+    post:
+      tags: [opportunities]
+      summary: Tạo cơ hội
+      x-fr-id: FR-1.3
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/OpportunityCreate" } } } }
+      responses: { "201": { description: Created } }
+
+  /opportunities:
+    get:
+      tags: [opportunities, search]
+      summary: Lọc cơ hội theo giai đoạn / tình trạng quá hạn Next Step
+      x-fr-id: FR-1.14
+      parameters:
+        - { name: stage, in: query, schema: { $ref: "#/components/schemas/Stage" } }
+        - { name: nextStepOverdue, in: query, schema: { type: boolean } }
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Opportunity" } } } } } }
+
+  /opportunities/{opportunityId}/stage:
+    parameters: [{ $ref: "#/components/parameters/opportunityId" }]
+    patch:
+      tags: [opportunities]
+      summary: Kéo-thả đổi giai đoạn (không chặn lùi/nhảy cóc)
+      x-fr-id: FR-1.4, FR-1.6
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [targetStage]
+              properties:
+                targetStage: { $ref: "#/components/schemas/Stage" }
+      responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Opportunity" } } } } }
+
+  /opportunities/{opportunityId}/qualification:
+    parameters: [{ $ref: "#/components/parameters/opportunityId" }]
+    put:
+      tags: [opportunities]
+      summary: Bổ sung dấu hiệu nhu cầu/ngân sách khi vào Đủ điều kiện (optional, bỏ được)
+      x-fr-id: FR-1.7
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                needSignal: { type: string, nullable: true }
+                needSignalSource: { type: string, nullable: true }
+                budgetSignal: { type: string, nullable: true }
+                budgetSignalSource: { type: string, nullable: true }
+      responses: { "200": { description: OK } }
+
+  /opportunities/{opportunityId}/loss-reason:
+    parameters: [{ $ref: "#/components/parameters/opportunityId" }]
+    put:
+      tags: [opportunities]
+      summary: Bổ sung lý do thua (optional, bỏ được)
+      x-fr-id: FR-1.11
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, properties: { lossReason: { type: string } } } } }
+      responses: { "200": { description: OK } }
+
+  /opportunities/{opportunityId}/next-step:
+    parameters: [{ $ref: "#/components/parameters/opportunityId" }]
+    put:
+      tags: [opportunities, nextstep]
+      summary: Đặt/sửa tay Việc tiếp theo + ngày hạn (lưu được dù thiếu 1 ô)
+      x-fr-id: FR-1.10
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                nextStep: { type: string, nullable: true }
+                dueDate: { type: string, format: date, nullable: true }
+      responses: { "200": { description: OK } }
+
+  /opportunities/{opportunityId}/next-step/undo:
+    parameters: [{ $ref: "#/components/parameters/opportunityId" }]
+    post:
+      tags: [nextstep]
+      summary: Hoàn tác 1 bấm lần tự đặt gần nhất (chỉ trong 7 ngày)
+      x-fr-id: FR-4.6
+      responses:
+        "200": { description: Đã khôi phục giá trị cũ }
+        "410": { description: Hết cửa sổ 7 ngày, không hoàn tác được nữa }
+
+  /notifications:
+    get:
+      tags: [notifications]
+      summary: >-
+        Thông báo tự đặt Next Step chưa xem của người sở hữu hiện tại — bổ sung khi code Nhóm 4
+        (erd.puml gốc không có entity Notification; tái dùng NextStepAutoLog.seen_at, xem
+        docs/design/scaffold-notes.md).
+      x-fr-id: FR-4.5
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Notification" } } } } }
+
+  /notifications/{autoLogId}/seen:
+    parameters: [{ name: autoLogId, in: path, required: true, schema: { type: string, format: uuid } }]
+    post:
+      tags: [notifications]
+      summary: Đánh dấu 1 thông báo tự đặt Next Step đã xem
+      x-fr-id: FR-4.5
+      responses:
+        "200": { description: OK }
+
+  /companies/{companyId}/activities:
+    parameters: [{ $ref: "#/components/parameters/companyId" }]
+    post:
+      tags: [timeline]
+      summary: Ghi hoạt động gắn vào công ty
+      x-fr-id: FR-1.8
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ActivityCreate" } } } }
+      responses: { "201": { description: Created } }
+
+  /companies/{companyId}/timeline:
+    parameters: [{ $ref: "#/components/parameters/companyId" }]
+    get:
+      tags: [timeline]
+      summary: Dòng thời gian hợp nhất (hoạt động + đổi giai đoạn + ghi chú), mới nhất trên đầu
+      x-fr-id: FR-1.9
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/TimelineEntry" } } } } } }
+
+  /timeline-entries/{entryId}:
+    parameters: [{ name: entryId, in: path, required: true, schema: { type: string, format: uuid } }]
+    delete:
+      tags: [timeline]
+      summary: Xoá 1 mục timeline (kể cả mục do hệ thống thêm)
+      x-fr-id: FR-5.6
+      responses: { "204": { description: Deleted } }
+
+  /dashboard/overview:
+    get:
+      tags: [dashboard]
+      summary: Màn hình tổng quan Sales
+      x-fr-id: FR-1.15
+      responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DashboardOverview" } } } } }
+
+  /companies/{companyId}/snapshots:
+    parameters: [{ $ref: "#/components/parameters/companyId" }]
+    get:
+      tags: [ingestion]
+      summary: Danh sách Bản lưu của công ty (vùng đọc)
+      x-fr-id: FR-2.1
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Snapshot" } } } } } }
+
+  /companies/{companyId}/findings:
+    parameters: [{ $ref: "#/components/parameters/companyId" }]
+    get:
+      tags: [ingestion]
+      summary: Danh sách Phát hiện của công ty (vùng đọc)
+      x-fr-id: FR-2.2
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Finding" } } } } } }
+
+  /findings/{findingId}/source-excerpt:
+    parameters: [{ name: findingId, in: path, required: true, schema: { type: string, format: uuid } }]
+    get:
+      tags: [ingestion]
+      summary: Mở đúng đoạn trích gốc trong Bản lưu (có vị trí đánh dấu)
+      x-fr-id: FR-2.6
+      responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SourceExcerpt" } } } } }
+
+  /companies/{companyId}/version:
+    parameters: [{ $ref: "#/components/parameters/companyId" }]
+    post:
+      tags: [ingestion]
+      summary: Chuyển bản chụp công ty giữa "trước" và "sau" (kích hoạt kịch bản AI)
+      x-fr-id: FR-8.3
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, properties: { version: { type: string, enum: [BEFORE, AFTER] } } } } }
+      responses: { "200": { description: OK } }
+
+  /suggestions:
+    get:
+      tags: [suggestions]
+      summary: Hàng đợi gợi ý chờ duyệt của người sở hữu hiện tại
+      x-fr-id: FR-3.1, FR-3.2
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Suggestion" } } } } } }
+
+  /suggestions/{suggestionId}/approve:
+    parameters: [{ name: suggestionId, in: path, required: true, schema: { type: string, format: uuid } }]
+    post:
+      tags: [suggestions]
+      summary: Duyệt gợi ý nguyên văn
+      x-fr-id: FR-3.3
+      responses: { "200": { description: OK } }
+
+  /suggestions/{suggestionId}/edit-approve:
+    parameters: [{ name: suggestionId, in: path, required: true, schema: { type: string, format: uuid } }]
+    post:
+      tags: [suggestions]
+      summary: Sửa rồi duyệt (đếm là SUA, không cộng vào DUYET)
+      x-fr-id: FR-3.3, FR-3.5
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, properties: { editedValue: { type: string } } } } }
+      responses: { "200": { description: OK } }
+
+  /suggestions/{suggestionId}/dismiss:
+    parameters: [{ name: suggestionId, in: path, required: true, schema: { type: string, format: uuid } }]
+    post:
+      tags: [suggestions]
+      summary: Bỏ gợi ý kèm lý do
+      x-fr-id: FR-3.3
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, enum: [SAI, DUNG_KHONG_LIEN_QUAN, DA_CU, HIEU_SAI_NGU_CANH, KHAC] }
+      responses: { "200": { description: OK } }
+
+  /companies/{companyId}/watch:
+    parameters: [{ $ref: "#/components/parameters/companyId" }]
+    put:
+      tags: [watchlist]
+      summary: Bật/tắt nhãn Đang theo dõi
+      x-fr-id: FR-5.1
+      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { watched: { type: boolean } } } } } }
+      responses: { "200": { description: OK } }
+
+  /watchlist:
+    get:
+      tags: [watchlist]
+      summary: Danh sách công ty Đang theo dõi
+      x-fr-id: FR-5.1
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Company" } } } } } }
+
+  /admin/scan-cycles:
+    get:
+      tags: [scan-log]
+      summary: Nhật ký vòng quét (mỗi vòng + tổng hợp mỗi 10 vòng)
+      x-fr-id: FR-5.5
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/ScanCycleLog" } } } } } }
+
+  /admin/metrics:
+    get:
+      tags: [admin]
+      summary: Số liệu tổng hợp sức khoẻ AI cho Bảng điều khiển Quản trị
+      x-fr-id: FR-6.1
+      responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AdminMetrics" } } } } }
+
+  /admin/scan-config:
+    get:
+      tags: [admin]
+      summary: Xem chu kỳ vòng quét hiện tại
+      x-fr-id: FR-6.2
+      responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ScanConfig" } } } } }
+    put:
+      tags: [admin]
+      summary: Đổi chu kỳ vòng quét (hiệu lực ngay, không cần restart)
+      x-fr-id: FR-6.2
+      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { intervalSeconds: { type: integer, minimum: 5 } } } } } }
+      responses: { "200": { description: OK } }
+
+  /admin/ai-toggle:
+    post:
+      tags: [admin]
+      summary: Bật/tắt toàn bộ phần AI, có hiệu lực ngay, không xoá dữ liệu
+      x-fr-id: FR-6.3, FR-6.5
+      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { enabled: { type: boolean } } } } } }
+      responses: { "200": { description: OK } }
+    get:
+      tags: [admin]
+      summary: Trạng thái AI hiện tại (dùng để hiển thị banner cho Sales)
+      x-fr-id: FR-6.4
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: object, properties: { enabled: { type: boolean } } } } } } }
+
+components:
+  parameters:
+    companyId:
+      name: companyId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    opportunityId:
+      name: opportunityId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+
+  schemas:
+    AuthToken:
+      type: object
+      properties:
+        token: { type: string }
+        role: { type: string, enum: [SALES, ADMIN] }
+
+    CompanyType:
+      type: string
+      enum: [TRADITIONAL, IT_SOLUTION, IT_PRODUCT, TECH_STARTUP, ITO_OTHER]
+
+    Stage:
+      type: string
+      enum: [TIEP_CAN, DU_DIEU_KIEN, SOAN_DE_XUAT, THUONG_LUONG, THANG, THUA, TAM_DUNG]
+
+    ConfidenceLevel:
+      type: string
+      enum: [CHAC, CO_THE, DOAN]
+
+    Company:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        industry: { type: string }
+        companyType: { $ref: "#/components/schemas/CompanyType" }
+        country: { type: string, nullable: true }
+        size: { type: string, nullable: true }
+        website: { type: string, nullable: true }
+        isWatched: { type: boolean }
+
+    CompanyCreate:
+      type: object
+      required: [name, industry, companyType]
+      properties:
+        name: { type: string }
+        industry: { type: string }
+        companyType: { $ref: "#/components/schemas/CompanyType" }
+        country: { type: string, nullable: true }
+        size: { type: string, nullable: true }
+        website: { type: string, nullable: true }
+
+    CompanyUpdate:
+      allOf: [{ $ref: "#/components/schemas/CompanyCreate" }]
+
+    Contact:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        companyId: { type: string, format: uuid }
+        name: { type: string }
+        title: { type: string, nullable: true }
+        email: { type: string, nullable: true }
+        isPrimaryContact: { type: boolean }
+
+    ContactCreate:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string }
+        title: { type: string, nullable: true }
+        email: { type: string, nullable: true }
+        isPrimaryContact: { type: boolean, default: false }
+
+    ContactUpdate:
+      allOf: [{ $ref: "#/components/schemas/ContactCreate" }]
+
+    Opportunity:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        companyId: { type: string, format: uuid }
+        name: { type: string }
+        expectedValue: { type: number, nullable: true }
+        expectedCloseMonth: { type: string, nullable: true }
+        stage: { $ref: "#/components/schemas/Stage" }
+        qualificationWarningFlag: { type: boolean }
+        lossReason: { type: string, nullable: true }
+        lossWarningFlag: { type: boolean }
+        nextStep: { type: string, nullable: true }
+        nextStepDueDate: { type: string, format: date, nullable: true }
+        nextStepSetBy: { type: string, enum: [USER, SYSTEM] }
+        nextStepWarningFlag: { type: boolean }
+
+    OpportunityCreate:
+      type: object
+      required: [name, stage]
+      properties:
+        name: { type: string }
+        expectedValue: { type: number, nullable: true }
+        expectedCloseMonth: { type: string, nullable: true }
+        stage: { $ref: "#/components/schemas/Stage" }
+
+    ActivityCreate:
+      type: object
+      required: [occurredAt, type, description]
+      properties:
+        occurredAt: { type: string, format: date-time }
+        type: { type: string }
+        description: { type: string }
+        relatedContactId: { type: string, format: uuid, nullable: true }
+
+    TimelineEntry:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        entryType: { type: string, enum: [ACTIVITY, STAGE_CHANGE, NOTE, SYSTEM_SCAN] }
+        occurredAt: { type: string, format: date-time }
+        description: { type: string }
+        addedBy: { type: string, enum: [USER, SYSTEM] }
+
+    DashboardOverview:
+      type: object
+      properties:
+        companiesByIndustry: { type: object, additionalProperties: { type: integer } }
+        opportunitiesByStage:
+          type: array
+          items:
+            type: object
+            properties:
+              stage: { $ref: "#/components/schemas/Stage" }
+              count: { type: integer }
+              totalValue: { type: number }
+        overdueNextSteps:
+          type: array
+          items: { $ref: "#/components/schemas/Opportunity" }
+
+    Snapshot:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        companyId: { type: string, format: uuid }
+        fetchedAt: { type: string, format: date-time }
+        readable: { type: boolean }
+        errorMessage: { type: string, nullable: true }
+
+    Finding:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        snapshotId: { type: string, format: uuid }
+        companyId: { type: string, format: uuid }
+        statement: { type: string }
+        signalType: { type: string, enum: [FUNDING, EXEC_HIRE, EXPANSION, HIRING, NEW_BUSINESS, OTHER] }
+        quoteText: { type: string }
+        confidenceLevel: { $ref: "#/components/schemas/ConfidenceLevel" }
+        extractedAt: { type: string, format: date-time }
+
+    SourceExcerpt:
+      type: object
+      properties:
+        snapshotId: { type: string, format: uuid }
+        excerpt: { type: string }
+        highlightStart: { type: integer }
+        highlightEnd: { type: integer }
+
+    Suggestion:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        companyId: { type: string, format: uuid }
+        suggestionType: { type: string, enum: [ADD_TIMELINE, UPDATE_FIELD] }
+        currentValue: { type: string, nullable: true }
+        proposedValue: { type: string }
+        evidenceQuote: { type: string }
+        confidenceLevel: { $ref: "#/components/schemas/ConfidenceLevel" }
+        consequenceIfWrong: { type: string }
+        status: { type: string, enum: [PENDING, APPROVED, EDITED_APPROVED, DISMISSED] }
+
+    ScanCycleLog:
+      type: object
+      properties:
+        runAt: { type: string, format: date-time }
+        companiesScanned: { type: integer }
+        newFindingsCount: { type: integer }
+        timelineEntriesAdded: { type: integer }
+        durationMs: { type: integer }
+        errorMessage: { type: string, nullable: true }
+        isAggregate: { type: boolean }
+
+    AdminMetrics:
+      type: object
+      properties:
+        findingsByConfidence: { type: object, additionalProperties: { type: integer } }
+        suggestionApprovalRate: { type: number }
+        suggestionEditApprovalRate: { type: number }
+        suggestionDismissRate: { type: number }
+        dismissReasonBreakdown: { type: object, additionalProperties: { type: integer } }
+        averageDecisionSeconds: { type: number }
+        autoNextStepCount: { type: integer }
+        autoNextStepUndoRate: { type: number }
+
+    ScanConfig:
+      type: object
+      properties:
+        intervalSeconds: { type: integer }
+        updatedAt: { type: string, format: date-time }
+
+    Notification:
+      type: object
+      properties:
+        autoLogId: { type: string, format: uuid }
+        opportunityId: { type: string, format: uuid }
+        message: { type: string }
+        setAt: { type: string, format: date-time }
